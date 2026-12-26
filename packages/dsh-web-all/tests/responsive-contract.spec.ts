@@ -290,50 +290,64 @@ describe('aggregate responsive compat contract', () => {
     cleanup?.()
   })
 
-  it('operator tapping a group row or its actions keeps the mobile drawer open', () => {
+  it('operator using session or group row actions keeps the mobile drawer open until navigation', () => {
+    // Given an open drawer on a narrow viewport whose session rows carry an
+    // ellipsis menu trigger and quick action inside rowActions
     document.body.innerHTML = `<main data-dsh-frame><aside data-pane="sidebar"><div data-slot="sidebar"><div><div><button data-dsh-responsive-part="sidebar-toggle">toggle</button></div></div>
       <div class="hash_projectRow" role="treeitem" aria-expanded="true"><span>workspace</span>
         <span class="hash_rowActions"><button aria-label="actions">dots</button><button aria-label="new session">plus</button></span>
-        <button class="hash_sessionRow" role="treeitem"><span>session inside</span></button>
+        <div class="hash_sessionRow" role="treeitem"><span>session inside</span>
+          <span class="hash_rowActions"><button data-context-menu-trigger="" aria-label="session actions">dots</button></span>
+        </div>
       </div>
-      <button class="hash_sessionRow" role="treeitem">session</button>
-    </div></aside><section data-pane="conversation"></section></main>`
+      <div class="hash_sessionRow" role="treeitem"><span>session</span>
+        <span class="hash_rowActions"><button data-context-menu-trigger="" aria-label="session actions">dots</button></span>
+      </div>
+    </div></aside><section data-pane="conversation"></section></main><div role="menu"><button role="menuitem">rename</button></div>`
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1 })
     vi.stubGlobal('cancelAnimationFrame', () => {})
     vi.stubGlobal('matchMedia', () => ({ matches: true }))
     const frame = document.querySelector<HTMLElement>('[data-dsh-frame]')!
     const toggle = document.querySelector<HTMLButtonElement>('[data-dsh-responsive-part="sidebar-toggle"]')!
-    toggle.addEventListener('click', () => { frame.setAttribute('data-sidebar-collapsed', '') })
+    toggle.addEventListener('click', () => { frame.toggleAttribute('data-sidebar-collapsed') })
     let cleanup: (() => void) | undefined
     apply({ effect: (effect: () => (() => void) | void) => { cleanup = effect() ?? undefined } } as never)
 
-    // Given the drawer open on a narrow viewport with a group row that has a
-    // menu trigger and a new-session button beside its label
-    // When the operator taps the group row to expand it
-    document.querySelector<HTMLElement>('[class*="projectRow"] > span')!.click()
-    // Then the drawer stays open for the rows the expansion just revealed
-    expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(false)
+    try {
+      // When the operator taps a group row label
+      document.querySelector<HTMLElement>('[class*="projectRow"] > span')!.click()
+      // Then the drawer stays open for the rows the expansion revealed
+      expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(false)
 
-    // When the operator taps the row-actions menu trigger
-    document.querySelector<HTMLElement>('[class*="rowActions"] button')!.click()
-    // Then the drawer stays open so the menu can be used
-    expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(false)
+      // When the operator taps a group row's ellipsis menu trigger
+      document.querySelector<HTMLElement>('[class*="projectRow"] [class*="rowActions"] button')!.click()
+      // Then the drawer stays open for its menu
+      expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(false)
 
-    // When the operator taps the group's new-session button
-    document.querySelectorAll<HTMLElement>('[class*="rowActions"] button')[1]!.click()
-    // Then the drawer folds, because that tap leaves this list for a new session
-    expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(true)
-    frame.removeAttribute('data-sidebar-collapsed')
+      // When the operator taps a session row's ellipsis trigger (nested in a group and top-level)
+      document.querySelector<HTMLElement>('[class*="projectRow"] [class*="sessionRow"] [data-context-menu-trigger]')!.click()
+      expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(false)
+      document.querySelector<HTMLElement>('[class*="projectRow"] + [class*="sessionRow"] [data-context-menu-trigger]')!.click()
+      expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(false)
 
-    // When the operator taps a session row inside the group, the selection still folds
-    document.querySelector<HTMLElement>('[class*="projectRow"] [class*="sessionRow"]')!.click()
-    expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(true)
+      // When the operator taps an item in the portaled context menu outside the frame
+      document.querySelector<HTMLElement>('[role="menu"] [role="menuitem"]')!.click()
+      // Then the drawer does not fold underneath the open menu
+      expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(false)
 
-    // When the operator taps a top-level session row, the selection still folds
-    frame.removeAttribute('data-sidebar-collapsed')
-    document.querySelector<HTMLElement>('[class*="projectRow"] + [class*="sessionRow"]')!.click()
-    expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(true)
-    cleanup?.()
+      // When the operator taps the group's new-session button
+      document.querySelectorAll<HTMLElement>('[class*="projectRow"] [class*="rowActions"] button')[1]!.click()
+      // Then the drawer folds because that tap navigates away from the list
+      expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(true)
+      frame.removeAttribute('data-sidebar-collapsed')
+
+      // When the operator taps a session row label to open that session
+      document.querySelector<HTMLElement>('[class*="projectRow"] [class*="sessionRow"] > span')!.click()
+      // Then navigation still folds the drawer
+      expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(true)
+    } finally {
+      cleanup?.()
+    }
   })
 
   it('captures an outside drawer click without activating the underlay', () => {
